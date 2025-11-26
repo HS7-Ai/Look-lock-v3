@@ -1,0 +1,444 @@
+-- Notification on load
+game.StarterGui:SetCore("SendNotification", {
+    Title = "System";
+    Text = "Thanks for Azmo & HS7 For making this script free and keyless";
+    Duration = 10,
+})
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- SETTINGS
+local walkSpeed = 16
+
+-- TRACKING VARIABLES
+local tracking = false
+local targetPlayer = nil
+
+-- DEVICE DETECTION
+local isMobile = UserInputService.TouchEnabled
+local isTablet = isMobile and (camera.ViewportSize.X > 1000 or camera.ViewportSize.Y > 1000)
+local isPC = not isMobile
+
+-- GUI SIZE BASED ON DEVICE
+local viewport = camera.ViewportSize
+local frameSize
+
+if isTablet then
+    frameSize = UDim2.new(0, 200, 0, 280)  -- حجم أكبر للآيباد
+elseif isMobile then
+    if viewport.X < 900 then
+        frameSize = UDim2.new(0, 140, 0, 200)
+    else
+        frameSize = UDim2.new(0, 180, 0, 250)
+    end
+else
+    frameSize = UDim2.new(0, 180, 0, 250)  -- حجم للكمبيوتر
+end
+
+-- CREATE SCREEN GUI (MAIN MENU)
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "TargetMenu"
+screenGui.Parent = player:WaitForChild("PlayerGui")
+screenGui.ResetOnSpawn = false
+
+-- MAIN FRAME
+local frame = Instance.new("Frame")
+frame.Size = frameSize
+frame.Position = UDim2.new(0, 20, 0.5, -frame.Size.Y.Offset / 2)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Visible = true
+frame.Parent = screenGui
+
+local frameCorner = Instance.new("UICorner")
+frameCorner.CornerRadius = UDim.new(0, 12)
+frameCorner.Parent = frame
+
+-- DRAG BAR
+local dragBar = Instance.new("Frame")
+dragBar.Size = UDim2.new(1, 0, 0, 25)
+dragBar.Position = UDim2.new(0, 0, 0, 0)
+dragBar.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+dragBar.Parent = frame
+
+local dragCorner = Instance.new("UICorner")
+dragCorner.CornerRadius = UDim.new(0, 12)
+dragCorner.Parent = dragBar
+
+-- LABEL INSIDE DRAG BAR
+local dragLabel = Instance.new("TextLabel")
+dragLabel.Size = UDim2.new(1, -10, 1, 0)
+dragLabel.Position = UDim2.new(0, 5, 0, 0)
+dragLabel.BackgroundTransparency = 1
+dragLabel.Text = "AimLock made by Azmo & HS7"
+dragLabel.TextColor3 = Color3.new(1, 1, 1)
+dragLabel.Font = Enum.Font.GothamBold
+dragLabel.TextScaled = true
+dragLabel.TextXAlignment = Enum.TextXAlignment.Center
+dragLabel.TextYAlignment = Enum.TextYAlignment.Center
+dragLabel.Parent = dragBar
+
+-- SCROLL FRAME FOR PLAYER LIST
+local scrollFrame = Instance.new("ScrollingFrame")
+scrollFrame.Size = UDim2.new(1, 0, 1, -50)
+scrollFrame.Position = UDim2.new(0, 0, 0, 25)
+scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+scrollFrame.ScrollBarThickness = 6
+scrollFrame.BackgroundTransparency = 1
+scrollFrame.Parent = frame
+
+local scrollLayout = Instance.new("UIListLayout")
+scrollLayout.SortOrder = Enum.SortOrder.LayoutOrder
+scrollLayout.Padding = UDim.new(0, 5)
+scrollLayout.Parent = scrollFrame
+
+local scrollPadding = Instance.new("UIPadding")
+scrollPadding.PaddingLeft = UDim.new(0, 5)
+scrollPadding.PaddingRight = UDim.new(0, 5)
+scrollPadding.PaddingTop = UDim.new(0, 5)
+scrollPadding.PaddingBottom = UDim.new(0, 5)
+scrollPadding.Parent = scrollFrame
+
+scrollLayout.Changed:Connect(function()
+    scrollFrame.CanvasSize = UDim2.new(0, 0, 0, scrollLayout.AbsoluteContentSize.Y + 10)
+end)
+
+-- PLAYER BUTTONS
+local playerButtons = {}
+
+local function createButton(forPlayer)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, -10, 0, 28)
+    button.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.Text = forPlayer.DisplayName
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 14
+    button.Parent = scrollFrame
+
+    local corner = Instance.new("UICorner")  
+    corner.CornerRadius = UDim.new(0, 8)  
+    corner.Parent = button  
+
+    button.MouseButton1Click:Connect(function()  
+        targetPlayer = forPlayer  
+        tracking = true  
+    end)  
+
+    playerButtons[forPlayer] = button
+end
+
+local function removeButton(forPlayer)
+    if playerButtons[forPlayer] then
+        playerButtons[forPlayer]:Destroy()
+        playerButtons[forPlayer] = nil
+    end
+end
+
+-- STOP TRACKING BUTTON
+local stopButton = Instance.new("TextButton")
+stopButton.Size = UDim2.new(1, -10, 0, 28)
+stopButton.Position = UDim2.new(0, 5, 1, -35)
+stopButton.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
+stopButton.TextColor3 = Color3.new(1, 1, 1)
+stopButton.Text = "Stop Tracking"
+stopButton.Font = Enum.Font.GothamBold
+stopButton.TextSize = 14
+stopButton.Parent = frame
+
+local stopCorner = Instance.new("UICorner")
+stopCorner.CornerRadius = UDim.new(0, 8)
+stopCorner.Parent = stopButton
+
+stopButton.MouseButton1Click:Connect(function()
+    tracking = false
+    targetPlayer = nil
+end)
+
+-- DRAG FUNCTION
+local function makeDraggable(guiObject, handle)
+    local dragging = false
+    local dragStart, startPos = nil, nil
+
+    local function update(input)  
+        local delta = input.Position - dragStart  
+        guiObject.Position = UDim2.new(  
+            startPos.X.Scale,  
+            startPos.X.Offset + delta.X,  
+            startPos.Y.Scale,  
+            startPos.Y.Offset + delta.Y  
+        )  
+    end  
+
+    handle.InputBegan:Connect(function(input)  
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or  
+           input.UserInputType == Enum.UserInputType.Touch then  
+            dragging = true  
+            dragStart = input.Position  
+            startPos = guiObject.Position  
+            input.Changed:Connect(function()  
+                if input.UserInputState == Enum.UserInputState.End then  
+                    dragging = false  
+                end  
+            end)  
+        end  
+    end)  
+
+    handle.InputChanged:Connect(function(input)  
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or  
+                        input.UserInputType == Enum.UserInputType.Touch) then  
+            update(input)  
+        end  
+    end)
+end
+
+makeDraggable(frame, dragBar)
+
+-- CREATE BUTTONS FOR PLAYERS
+local function setupPlayer(p)
+    if p ~= player then
+        createButton(p)
+    end
+end
+
+for _, p in pairs(Players:GetPlayers()) do
+    setupPlayer(p)
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+Players.PlayerRemoving:Connect(function(p)
+    removeButton(p)
+    if targetPlayer == p then
+        tracking = false
+        targetPlayer = nil
+    end
+end)
+
+-- SORT PLAYER BUTTONS BY DISTANCE
+local function updatePlayerOrder()
+    local distances = {}
+    for p, button in pairs(playerButtons) do
+        if p.Character and p.Character:FindFirstChild("HumanoidRootPart") and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            distances[p] = (player.Character.HumanoidRootPart.Position - p.Character.HumanoidRootPart.Position).Magnitude
+        else
+            distances[p] = math.huge
+        end
+    end
+
+    local sortedPlayers = {}  
+    for p, _ in pairs(distances) do table.insert(sortedPlayers, p) end  
+    table.sort(sortedPlayers, function(a, b) return distances[a] < distances[b] end)  
+
+    for i, p in ipairs(sortedPlayers) do  
+        if playerButtons[p] then  
+            playerButtons[p].LayoutOrder = i  
+        end  
+    end
+end
+
+task.spawn(function()
+    while true do
+        updatePlayerOrder()
+        task.wait(2)
+    end
+end)
+
+-- CAMERA TRACKING (إصلاح التتبع بناءً على نوع الجهاز)
+RunService.RenderStepped:Connect(function()
+    if tracking and targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("Head") then
+        local head = targetPlayer.Character.Head
+        local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if head and myRoot then
+            if isMobile and not isTablet then
+                -- وضع الجوال الأصلي (يعتمد على المسافة)
+                local distance = (myRoot.Position - head.Position).Magnitude
+                local minOffset = 3       -- الحد الأدنى للارتفاع عند الاقتراب
+                local maxOffset = 15      -- الحد الأقصى للارتفاع عند الابتعاد
+                local targetOffsetY = math.min(minOffset + (distance * 0.05), maxOffset)
+                local desiredPosition = head.Position + Vector3.new(0, targetOffsetY, 0)
+                camera.CFrame = CFrame.new(camera.CFrame.Position, desiredPosition)
+            else
+                -- وضع الآيباد والكمبيوتر (استخدام LookAt مباشرة للرأس)
+                camera.CFrame = CFrame.lookAt(camera.CFrame.Position, head.Position)
+            end
+        end
+    end
+end)
+
+-- LOOK LOCK GUI (MOBILE)
+local lookLockGui = Instance.new("ScreenGui")
+lookLockGui.Name = "LookLockMenu"
+lookLockGui.Parent = player:WaitForChild("PlayerGui")
+lookLockGui.ResetOnSpawn = false
+
+-- ضبط موقع النافذة بناءً على نوع الجهاز
+local lookLockPosition
+if isTablet then
+    lookLockPosition = UDim2.new(0, 500, 0.5, -30)  -- موقع للآيباد
+elseif isMobile then
+    lookLockPosition = UDim2.new(0, 400, 0.5, -30)  -- موقع للجوال
+else
+    lookLockPosition = UDim2.new(0, 400, 0.5, -30)  -- موقع للكمبيوتر
+end
+
+local lookLockFrame = Instance.new("Frame")
+lookLockFrame.Size = UDim2.new(0, 150, 0, 60)
+lookLockFrame.Position = lookLockPosition
+lookLockFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+lookLockFrame.BorderSizePixel = 0
+lookLockFrame.Parent = lookLockGui
+
+local lookLockCorner = Instance.new("UICorner")
+lookLockCorner.CornerRadius = UDim.new(0, 12)
+lookLockCorner.Parent = lookLockFrame
+
+-- DRAG BAR
+local lookDragBar = Instance.new("Frame")
+lookDragBar.Size = UDim2.new(1, 0, 0, 20)
+lookDragBar.Position = UDim2.new(0, 0, 0, 0)
+lookDragBar.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+lookDragBar.Parent = lookLockFrame
+
+local lookDragCorner = Instance.new("UICorner")
+lookDragCorner.CornerRadius = UDim.new(0, 12)
+lookDragCorner.Parent = lookDragBar
+
+-- Label - تم التعديل إلى Look Lock V3
+local lookLabel = Instance.new("TextLabel")
+lookLabel.Size = UDim2.new(1, -10, 1, 0)
+lookLabel.Position = UDim2.new(0, 5, 0, 0)
+lookLabel.BackgroundTransparency = 1
+lookLabel.Text = "Look Lock V3"  -- تم التغيير من V2 إلى V3
+lookLabel.TextColor3 = Color3.new(1, 1, 1)
+lookLabel.Font = Enum.Font.GothamBold
+lookLabel.TextScaled = true
+lookLabel.TextXAlignment = Enum.TextXAlignment.Center
+lookLabel.TextYAlignment = Enum.TextYAlignment.Center
+lookLabel.Parent = lookDragBar
+
+makeDraggable(lookLockFrame, lookDragBar)
+
+-- Look Lock Button
+local lookLockButton = Instance.new("TextButton")
+lookLockButton.Size = UDim2.new(1, -10, 0, 28)
+lookLockButton.Position = UDim2.new(0, 5, 0, 22)
+lookLockButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+lookLockButton.TextColor3 = Color3.new(1, 1, 1)
+lookLockButton.Font = Enum.Font.GothamBold
+lookLockButton.TextSize = 14
+lookLockButton.Text = "Enable Look Lock"
+lookLockButton.Parent = lookLockFrame
+
+local lookLockUICorner = Instance.new("UICorner")
+lookLockUICorner.CornerRadius = UDim.new(0, 8)
+lookLockUICorner.Parent = lookLockButton
+
+local lookLockActive = false
+local lockedPlayer = nil
+
+lookLockButton.MouseButton1Click:Connect(function()
+    if not lookLockActive then
+        local closestPlayer = nil
+        local closestDist = math.huge
+        for _, plr in pairs(Players:GetPlayers()) do
+            if plr ~= player and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+                local screenPos, onScreen = camera:WorldToViewportPoint(plr.Character.HumanoidRootPart.Position)
+                if onScreen then
+                    local centerX = camera.ViewportSize.X / 2
+                    local centerY = camera.ViewportSize.Y / 2
+                    local dist = ((Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(centerX, centerY)).Magnitude)
+                    if dist < closestDist then
+                        closestDist = dist
+                        closestPlayer = plr
+                    end
+                end
+            end
+        end
+
+        if closestPlayer then  
+            lockedPlayer = closestPlayer  
+            targetPlayer = lockedPlayer  
+            tracking = true  
+            lookLockActive = true  
+            lookLockButton.Text = "Disable Look Lock"  
+
+            TweenService:Create(  
+                lookLockButton,  
+                TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),  
+                {BackgroundColor3 = Color3.fromRGB(0,200,0)}  
+            ):Play()  
+        end  
+    else  
+        lockedPlayer = nil  
+        targetPlayer = nil  
+        tracking = false  
+        lookLockActive = false  
+        lookLockButton.Text = "Enable Look Lock"  
+
+        TweenService:Create(  
+            lookLockButton,  
+            TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),  
+            {BackgroundColor3 = Color3.fromRGB(200,50,50)}  
+        ):Play()  
+    end
+end)
+
+-- MIDDLE-SCREEN LABEL
+local midLabel = Instance.new("TextLabel")
+midLabel.Size = UDim2.new(0, 500, 0, 50)
+midLabel.Position = UDim2.new(0.5, -250, 0.4, -25)
+midLabel.BackgroundTransparency = 1
+midLabel.Text = "فعل ال شفت لوك عشان يشتغل معاك  كويس"
+midLabel.TextColor3 = Color3.new(1,1,1)
+midLabel.Font = Enum.Font.Cartoon
+midLabel.TextScaled = true
+midLabel.TextStrokeTransparency = 0
+midLabel.Parent = player.PlayerGui
+
+-- Fade effect
+spawn(function()
+    while true do
+        for i = 1, 0, -0.01 do
+            midLabel.TextTransparency = i
+            task.wait(0.01)
+        end
+        for i = 0, 1, 0.01 do
+            midLabel.TextTransparency = i
+            task.wait(0.01)
+        end
+    end
+end)
+
+-- إضافة ملصق نوع الجهاز في الزاوية السفلية من الشاشة (خارج الإطار الرئيسي)
+local deviceInfoGui = Instance.new("ScreenGui")
+deviceInfoGui.Name = "DeviceInfo"
+deviceInfoGui.Parent = player.PlayerGui
+deviceInfoGui.ResetOnSpawn = false
+
+local deviceLabel = Instance.new("TextLabel")
+deviceLabel.Size = UDim2.new(0, 200, 0, 30)
+deviceLabel.Position = UDim2.new(0, 10, 1, -40)  -- في الزاوية السفلية اليسرى
+deviceLabel.BackgroundTransparency = 0.7
+deviceLabel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+deviceLabel.TextColor3 = Color3.new(1, 1, 1)
+deviceLabel.Font = Enum.Font.Gotham
+deviceLabel.TextSize = 14
+deviceLabel.TextXAlignment = Enum.TextXAlignment.Left
+deviceLabel.TextYAlignment = Enum.TextYAlignment.Center
+
+if isTablet then
+    deviceLabel.Text = "  وضع الآيباد: LookAt"
+elseif isMobile then
+    deviceLabel.Text = "  وضع الجوال: متقدم مع المسافة"
+else
+    deviceLabel.Text = "  وضع الكمبيوتر: LookAt"
+end
+
+deviceLabel.Parent = deviceInfoGui
